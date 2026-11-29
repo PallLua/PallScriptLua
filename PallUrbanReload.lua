@@ -1,60 +1,23 @@
---[[
-    ═══════════════════════════════════════════════════════════
-    miku — urban reload (WindUI Mobile Edition)
-    Fitur: Aimbot (Lerp), Zombie Autofarm, ESP, Ghost ESP
-    ═══════════════════════════════════════════════════════════
---]]
-
---// 1. Load WindUI (langsung ke raw GitHub)
-local WindUI
-local ok, result = pcall(function()
-    return loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
-end)
-
-if ok and result then
-    WindUI = result
-else
-    return game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "miku", 
-        Text = "Gagal load WindUI. Cek koneksi lu, baka!", 
-        Duration = 5
-    })
-end
-
---// Cek Drawing support
-if not Drawing then
-    return game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "miku", 
-        Text = "Executor gak support Drawing!", 
-        Duration = 5
-    })
-end
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
---// Config
+if not Drawing then
+    game:GetService("StarterGui"):SetCore("SendNotification", {Title="miku", Text="Executor gak support Drawing!", Duration=5})
+    return
+end
+
 local CONFIG = {
-    Aimbot = false,
-    AimFOV = 150,
-    AimSmooth = 0.15,
-    AimPart = "Head",
-    ShowFOV = true,
-    ESP = false,
-    Box = true,
-    Name = true,
-    Health = true,
-    AutoFarm = false,
-    FarmRadius = 500,
+    Aimbot = false, AimFOV = 150, AimSmooth = 0.15, AimPart = "Head",
+    ShowFOV = true, ESP = false, Box = true, Name = true, Health = true,
+    AutoFarm = false, FarmRadius = 500,
 }
 
-local aimTarget = nil
 local prevPos = {}
+local espData = {}
 
---// Utils
 local function getPart(char, name) return char and char:FindFirstChild(name) end
 local function getHum(char) return char and char:FindFirstChildOfClass("Humanoid") end
 
@@ -70,18 +33,14 @@ local function getPredictedPos(part, plr)
     return part.Position + vel * 0.07
 end
 
---// ESP Drawing
-local espData = {}
 local fovCircle = Drawing.new("Circle")
-fovCircle.Thickness = 1; fovCircle.Color = Color3.fromRGB(255, 255, 255); fovCircle.Filled = false
+fovCircle.Thickness = 1
+fovCircle.Color = Color3.fromRGB(255, 255, 255)
+fovCircle.Filled = false
 
 local function initESP(plr)
     if espData[plr] then return end
-    espData[plr] = {
-        box = Drawing.new("Square"),
-        name = Drawing.new("Text"),
-        hp = Drawing.new("Text")
-    }
+    espData[plr] = { box = Drawing.new("Square"), name = Drawing.new("Text"), hp = Drawing.new("Text") }
     espData[plr].box.Thickness = 1; espData[plr].box.Color = Color3.fromRGB(0, 255, 200); espData[plr].box.Filled = false
     espData[plr].name.Size = 14; espData[plr].name.Center = true; espData[plr].name.Outline = true
     espData[plr].hp.Size = 12; espData[plr].hp.Center = true; espData[plr].hp.Outline = true; espData[plr].hp.Color = Color3.fromRGB(255,80,80)
@@ -114,11 +73,9 @@ local function updateESP()
     end
 end
 
---// Aimbot Logic
 local function getClosestTarget()
     local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
     local best, bestDist = nil, CONFIG.AimFOV
-    
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then
             local char = plr.Character
@@ -129,9 +86,7 @@ local function getClosestTarget()
                 local sp, onScreen = Camera:WorldToViewportPoint(pos)
                 if onScreen then
                     local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                    if dist < bestDist then
-                        bestDist = dist; best = part
-                    end
+                    if dist < bestDist then bestDist = dist; best = part end
                 end
             end
         end
@@ -139,7 +94,6 @@ local function getClosestTarget()
     return best
 end
 
---// Zombie Autofarm Logic (dari script lu)
 local function getZombieTarget()
     local hood = Workspace:FindFirstChild("HoodLocal")
     if not hood then return nil end
@@ -147,7 +101,7 @@ local function getZombieTarget()
     for _, model in ipairs(hood:GetChildren()) do
         if model.Name:find("Zombie") then
             local head = model:FindFirstChild("Head")
-            local hum = model:FindFirstChild("Humanoid")
+            local hum = model:FindFirstChildOfClass("Humanoid")
             if head and hum and hum.Health > 0 then
                 local sp, onScreen = Camera:WorldToViewportPoint(head.Position)
                 if onScreen then
@@ -160,10 +114,8 @@ local function getZombieTarget()
     return best
 end
 
---// Main Loop
 RunService.RenderStepped:Connect(function(dt)
     updateESP()
-    
     local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
     fovCircle.Visible = CONFIG.Aimbot and CONFIG.ShowFOV
     fovCircle.Position = center
@@ -173,12 +125,9 @@ RunService.RenderStepped:Connect(function(dt)
         local target = nil
         if CONFIG.AutoFarm then target = getZombieTarget() end
         if not target and CONFIG.Aimbot then target = getClosestTarget() end
-        
         if target then
-            local targetPos = target.Position
-            local currentCF = Camera.CFrame
-            local targetCF = CFrame.lookAt(currentCF.Position, targetPos)
-            Camera.CFrame = currentCF:Lerp(targetCF, CONFIG.AimSmooth)
+            local targetCF = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(targetCF, CONFIG.AimSmooth)
         end
     end
 end)
@@ -186,99 +135,74 @@ end)
 Players.PlayerAdded:Connect(initESP)
 for _, p in ipairs(Players:GetPlayers()) do initESP(p) end
 
---// WIND UI IMPLEMENTATION
-local Window = WindUI:CreateWindow({
-    Title = "miku • urban reload",
-    Folder = "miku_ur_mobile",
-    Icon = "crosshair",
-    Size = UDim2.fromOffset(500, 400),
-    Theme = "Dark",
-    OpenButton = {
-        Title = "miku ui",
-        Enabled = true,
-        Draggable = true,
-        OnlyMobile = false, -- biar muncul di PC juga kalau mau tes
-        Scale = 0.5,
-        Color = ColorSequence.new(Color3.fromHex("#00FFC8"), Color3.fromHex("#0077FF")),
-    },
-})
+local parentGui = game:GetService("CoreGui")
+if gethui then pcall(function() parentGui = gethui() end) end
 
--- Tab Visual
-local VisualTab = Window:Tab({ Title = "Visual", Icon = "eye" })
-VisualTab:Section({ Title = "ESP Settings" })
+local gui = Instance.new("ScreenGui")
+gui.Name = "miku_ui"
+gui.ResetOnSpawn = false
+gui.Parent = parentGui
 
-VisualTab:Toggle({
-    Title = "Enable ESP",
-    Desc = "Nampilin kotak & nama musuh",
-    Value = false,
-    Callback = function(state) CONFIG.ESP = state end,
-})
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 50, 0, 50)
+toggleBtn.Position = UDim2.new(0, 20, 0.5, -25)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 170)
+toggleBtn.Text = "M"
+toggleBtn.TextColor3 = Color3.new(1,1,1)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 24
+toggleBtn.Parent = gui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1,0)
 
-VisualTab:Toggle({
-    Title = "Box ESP",
-    Value = true,
-    Callback = function(state) CONFIG.Box = state end,
-})
+local menu = Instance.new("Frame")
+menu.Size = UDim2.new(0, 260, 0, 230)
+menu.Position = UDim2.new(0.5, -130, 0.5, -115)
+menu.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+menu.Visible = false
+menu.Active = true
+menu.Draggable = true
+menu.Parent = gui
+Instance.new("UICorner", menu).CornerRadius = UDim.new(0,8)
 
-VisualTab:Toggle({
-    Title = "Name & Health",
-    Value = true,
-    Callback = function(state) CONFIG.Name = state; CONFIG.Health = state end,
-})
+toggleBtn.MouseButton1Click:Connect(function() menu.Visible = not menu.Visible end)
 
--- Tab Combat
-local CombatTab = Window:Tab({ Title = "Combat", Icon = "crosshair" })
-CombatTab:Section({ Title = "Aimbot Settings" })
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+title.Text = "miku • native"
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.GothamBold
+title.Parent = menu
+Instance.new("UICorner", title).CornerRadius = UDim.new(0,8)
 
-CombatTab:Toggle({
-    Title = "Enable Aimbot",
-    Desc = "Kunci kamera ke musuh terdekat",
-    Value = false,
-    Callback = function(state) CONFIG.Aimbot = state end,
-})
+local function makeBtn(text, y, callback)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -20, 0, 35)
+    b.Position = UDim2.new(0, 10, 0, y)
+    b.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 13
+    b.Text = text
+    b.Parent = menu
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0,6)
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
 
-CombatTab:Toggle({
-    Title = "Show FOV Circle",
-    Value = true,
-    Callback = function(state) CONFIG.ShowFOV = state end,
-})
+local btnESP = makeBtn("ESP: OFF", 50, function()
+    CONFIG.ESP = not CONFIG.ESP
+    btnESP.Text = "ESP: " .. (CONFIG.ESP and "ON" or "OFF")
+end)
 
-CombatTab:Slider({
-    Title = "Aim FOV (Radius)",
-    Step = 1,
-    Value = { Min = 50, Max = 500, Default = 150 },
-    Callback = function(val) CONFIG.AimFOV = val end,
-})
+local btnAim = makeBtn("Aimbot: OFF", 95, function()
+    CONFIG.Aimbot = not CONFIG.Aimbot
+    btnAim.Text = "Aimbot: " .. (CONFIG.Aimbot and "ON" or "OFF")
+end)
 
-CombatTab:Slider({
-    Title = "Aim Smoothness",
-    Step = 0.01,
-    Value = { Min = 0.01, Max = 1, Default = 0.15 },
-    Callback = function(val) CONFIG.AimSmooth = val end,
-})
+local btnFarm = makeBtn("Zombie Farm: OFF", 140, function()
+    CONFIG.AutoFarm = not CONFIG.AutoFarm
+    btnFarm.Text = "Zombie Farm: " .. (CONFIG.AutoFarm and "ON" or "OFF")
+end)
 
--- Tab Autofarm
-local FarmTab = Window:Tab({ Title = "Autofarm", Icon = "zap" })
-FarmTab:Section({ Title = "Zombie Autofarm" })
-
-FarmTab:Toggle({
-    Title = "Enable Zombie Farm",
-    Desc = "Kunci kamera otomatis ke kepala zombie",
-    Value = false,
-    Callback = function(state) CONFIG.AutoFarm = state end,
-})
-
-FarmTab:Slider({
-    Title = "Farm Radius (px)",
-    Step = 10,
-    Value = { Min = 50, Max = 1000, Default = 500 },
-    Callback = function(val) CONFIG.FarmRadius = val end,
-})
-
--- Notif Load Sukses
-WindUI:Notify({
-    Title = "miku",
-    Content = "UI berhasil dimuat. Jangan bikin aku ngetik ulang lagi, baka.",
-    Icon = "check",
-    Duration = 5,
-})
+makeBtn("CLOSE", 185, function() menu.Visible = false end)
