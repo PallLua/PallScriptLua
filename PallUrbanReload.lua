@@ -1,31 +1,37 @@
 --[[
     ═══════════════════════════════════════════════════════════
-    miku — urban reload (stealth edition)
-    anti-detect: cloneref, newcclosure, gethui
+    miku — urban reload (delta fix)
     ═══════════════════════════════════════════════════════════
 --]]
 
-local cloneref = cloneref or function(o) return o end
-local Players    = cloneref(game:GetService("Players"))
-local RunService = cloneref(game:GetService("RunService"))
-local Workspace  = cloneref(game:GetService("Workspace"))
-local UserInput  = cloneref(game:GetService("UserInputService"))
+--// cek support Drawing
+if not Drawing then
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "miku",
+        Text = "Executor lu gak support Drawing, baka.",
+        Duration = 5
+    })
+    return
+end
+
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace  = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 local Camera     = Workspace.CurrentCamera
 
+--// load WindUI aman
 local WindUI = _G.PallWindUI
 if not WindUI then
-    local ok, res = pcall(function()
-        local src = game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua")
-        return loadstring(src)()
-    end)
-    if ok and res then
-        WindUI = res; _G.PallWindUI = res
+    local src = game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua")
+    local fn  = loadstring(src)
+    if fn then
+        WindUI = fn()
+        _G.PallWindUI = WindUI
     else
-        error("[miku-ur] WindUI gagal load: " .. tostring(res))
+        error("[miku-ur] Gagal load WindUI")
     end
 end
-pcall(function() WindUI:SetTheme("Dark") end)
 
 local Config = {
     ESP          = false,
@@ -44,7 +50,6 @@ local Config = {
     JumpPower    = 50,
 }
 
---// ---- drawing
 local function drawing(class, props)
     local d = Drawing.new(class)
     for k, v in pairs(props) do d[k] = v end
@@ -151,17 +156,6 @@ local function aim(part)
     Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, part.Position), Config.AimbotSmooth)
 end
 
---// silent aim dihapus, ganti pake newcclosure cuma buat nama call (kalau lu butuh)
---// tapi kalau gak butuh, mending jangan di-hook sama sekali. biar aman.
-if newcclosure then
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        -- logika silent aim lu bisa ditaruh di sini, tapi resikonya tetep tinggi
-        return oldNamecall(self, ...)
-    end))
-end
-
 local function applySpeed()
     local char = LocalPlayer.Character
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
@@ -187,7 +181,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
---// ---- ui (stealth parent)
 local Window = WindUI:CreateWindow({
     Title       = "miku",
     Icon        = "sparkles",
@@ -225,14 +218,3 @@ MoveTab:Toggle({ Title = "jump power", Value = false, Callback = function(v) Con
 MoveTab:Slider({ Title = "power", Value = { Min = 50, Max = 250, Default = 50 }, Callback = function(v) Config.JumpPower = v; applyJump() end })
 
 Window:SelectTab(1)
-
---// pastiin UI gak bocor di PlayerGui biasa
-pcall(function()
-    local gui = Window.Gui or Window.Root
-    if gui and syn and syn.protect_gui then
-        syn.protect_gui(gui)
-        gui.Parent = game:GetService("CoreGui")
-    elseif gui and gethui then
-        gui.Parent = gethui()
-    end
-end)
