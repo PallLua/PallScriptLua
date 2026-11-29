@@ -1,7 +1,7 @@
 --[[
     ═══════════════════════════════════════════════════════════
     PALL MULTI-HUB — Router
-    Author  : ENI (for Pall)
+    Author  : Pall Lua
     Version : v1.4.0 — Support DQR, Dice Poly, & STK
     ═══════════════════════════════════════════════════════════
 --]]
