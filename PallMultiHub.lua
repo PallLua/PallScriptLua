@@ -1,89 +1,120 @@
 --[[
     ═══════════════════════════════════════════════════════════
-    PALL MULTI-HUB — Router  v2.0.0
-    Support : DQR (Lobby+Dungeon), Dice Poly, STK, Urban Reload
+    PALL MULTI-HUB — Router
+    Author  : Pall Lua
+    Version : v1.4.0 — Support DQR, Dice Poly, & STK
     ═══════════════════════════════════════════════════════════
 --]]
 
 --============================================================
--- DAFTAR GAME  (PlaceId key, GameId opsional buat fallback)
+-- DAFTAR GAME
 --============================================================
 local GAMES = {
-    -- Dungeon Quest Reborn
+    -- Dungeon Quest Reborn (LOBBY)
     [77649408247578] = {
-        Name    = "Dungeon Quest Reborn (Lobby)",
-        URL     = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDQR.lua",
-        Folder  = "pallhubv610",
-        GameId  = 3223302526,
+        Name = "Dungeon Quest Reborn (Lobby)",
+        URL  = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDQR.lua",
+        Folder = "pallhubv610",
     },
+
+    -- Dungeon Quest Reborn (DUNGEON)
     [85776757589518] = {
-        Name    = "Dungeon Quest Reborn (Dungeon)",
-        URL     = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDQR.lua",
-        Folder  = "pallhubv610",
-        GameId  = 3223302526,
+        Name = "Dungeon Quest Reborn (Dungeon)",
+        URL  = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDQR.lua",
+        Folder = "pallhubv610",
     },
 
     -- Dice Poly
     [112499281467636] = {
-        Name    = "Dice Poly",
-        URL     = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDicePoly.lua",
-        Folder  = "palldice",
-        GameId  = 11169846345,
+        Name = "Dice Poly",
+        URL  = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallDicePoly.lua",
+        Folder = "palldice",
     },
 
-    -- Survive The Killer
+    -- Survive The Killer (STK)
     [4580204640] = {
-        Name    = "Survive The Killer",
-        URL     = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallSTK.lua",
-        Folder  = "pallstk",
-        GameId  = 1927128019,
+        Name = "Survive The Killer",
+        URL  = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallSTK.lua",
+        Folder = "pallstk",
     },
-
-    -- Urban Reload
-[84448037861644] = {
-    Name    = "Urban Reload",
-    URL     = "https://raw.githubusercontent.com/PallLua/PallScriptLua/refs/heads/main/PallUrbanReload.lua",
-    Folder  = "pallurban",
-    GameId  = 10769552054,
-},
+}
 
 --============================================================
 -- DETEKSI GAME
 --============================================================
-local Players       = game:GetService("Players")
-local LocalPlayer   = Players.LocalPlayer
-
-local currentPlace  = game.PlaceId
+local currentPlace = game.PlaceId
 local currentGameId = game.GameId
+local config = GAMES[currentPlace]
 
-local function resolveConfig()
-    local byPlace = GAMES[currentPlace]
-    if byPlace and not byPlace.Disabled then return byPlace end
-
+if not config then
     for _, entry in pairs(GAMES) do
-        if entry.GameId and entry.GameId ~= 0
-           and entry.GameId == currentGameId
-           and not entry.Disabled then
-            return entry
+        if entry.GameId and entry.GameId == currentGameId then
+            config = entry
+            break
         end
     end
-    return nil
 end
 
 --============================================================
--- UI HELPERS
+-- LOAD WINDUI (shared via _G)
 --============================================================
-local function notif(titleText, bodyText, accent, ttl)
+if not _G.PallWindUI then
+    print("[PALL-MH] Loading WindUI...")
+    local ok, result = pcall(function()
+        return loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+    end)
+    if ok and result then
+        _G.PallWindUI = result
+        print("[PALL-MH] WindUI loaded OK.")
+    else
+        error("[PALL-MH] Gagal load WindUI: " .. tostring(result))
+    end
+end
+
+--============================================================
+-- LOAD MODULE
+--============================================================
+if config then
+    print("═══════════════════════════════════════════")
+    print("[PALL-MH] Detected: " .. config.Name)
+    print("[PALL-MH] PlaceId : " .. currentPlace)
+    print("[PALL-MH] Loading module...")
+    print("═══════════════════════════════════════════")
+
+    local okFetch, content = pcall(function()
+        return game:HttpGet(config.URL)
+    end)
+
+    if not okFetch or not content or content == "" then
+        warn("[PALL-MH] Gagal fetch module dari URL. Cek link GitHub kamu!")
+    else
+        local fn, err = loadstring(content)
+        if not fn then
+            warn("[PALL-MH] Gagal parse module: " .. tostring(err))
+        else
+            local okRun, errRun = pcall(fn)
+            if not okRun then
+                warn("[PALL-MH] Module error: " .. tostring(errRun))
+            else
+                print("[PALL-MH] Module " .. config.Name .. " loaded successfully.")
+            end
+        end
+    end
+else
+    -- Game belum di-support
+    print("═══════════════════════════════════════════")
+    print("[PALL-MH] Game belum di-support.")
+    print("[PALL-MH] PlaceId : " .. currentPlace)
+    
     pcall(function()
         local gui = Instance.new("ScreenGui")
         gui.Name = "PallMH_Notify"
         gui.ResetOnSpawn = false
-        gui.IgnoreGuiInset = true
-        gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+        gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 
         local frame = Instance.new("Frame")
-        frame.Size = UDim2.new(0, 340, 0, 120)
-        frame.Position = UDim2.new(0.5, -170, 0, 80)
+        frame.Size = UDim2.new(0, 320, 0, 110)
+        frame.Position = UDim2.new(0.5, -160, 0, 80)
         frame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
         frame.BorderSizePixel = 0
         frame.Parent = gui
@@ -92,28 +123,22 @@ local function notif(titleText, bodyText, accent, ttl)
         corner.CornerRadius = UDim.new(0, 10)
         corner.Parent = frame
 
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = accent or Color3.fromRGB(255, 200, 60)
-        stroke.Thickness = 1
-        stroke.Transparency = 0.4
-        stroke.Parent = frame
-
         local title = Instance.new("TextLabel")
         title.Size = UDim2.new(1, -20, 0, 28)
         title.Position = UDim2.new(0, 10, 0, 8)
         title.BackgroundTransparency = 1
-        title.Text = titleText
-        title.TextColor3 = accent or Color3.fromRGB(255, 200, 60)
+        title.Text = "Pall Multi-Hub"
+        title.TextColor3 = Color3.fromRGB(255, 200, 60)
         title.TextSize = 16
         title.Font = Enum.Font.GothamBold
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.Parent = frame
 
         local body = Instance.new("TextLabel")
-        body.Size = UDim2.new(1, -20, 0, 70)
-        body.Position = UDim2.new(0, 10, 0, 38)
+        body.Size = UDim2.new(1, -20, 0, 60)
+        body.Position = UDim2.new(0, 10, 0, 40)
         body.BackgroundTransparency = 1
-        body.Text = bodyText
+        body.Text = "Game belum di-support.\nPlaceId: " .. currentPlace
         body.TextColor3 = Color3.fromRGB(200, 200, 210)
         body.TextSize = 12
         body.Font = Enum.Font.Gotham
@@ -122,88 +147,8 @@ local function notif(titleText, bodyText, accent, ttl)
         body.TextYAlignment = Enum.TextYAlignment.Top
         body.Parent = frame
 
-        task.delay(ttl or 10, function()
+        task.delay(10, function()
             if gui and gui.Parent then gui:Destroy() end
         end)
     end)
-end
-
---============================================================
--- LOAD WINDUI (sekali, dengan theme)
---============================================================
-local function loadWindUI()
-    if _G.PallWindUI then return _G.PallWindUI end
-
-    local ok, result = pcall(function()
-        local src = game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua")
-        local fn  = loadstring(src)
-        if not fn then error("parse gagal") end
-        return fn()
-    end)
-
-    if ok and result then
-        _G.PallWindUI = result
-        pcall(function()
-            _G.PallWindUI:SetTheme("Dark")
-        end)
-        return result
-    end
-
-    warn("[PALL-MH] WindUI gagal: " .. tostring(result))
-    return nil
-end
-
---============================================================
--- RUN
---============================================================
-local config = resolveConfig()
-
-if config then
-    print("═══════════════════════════════════════════")
-    print("[PALL-MH] Detected: " .. config.Name)
-    print("[PALL-MH] PlaceId : " .. currentPlace)
-    print("═══════════════════════════════════════════")
-
-    loadWindUI()  -- pastikan UI siap sebelum module ambil alih
-
-    local okFetch, content = pcall(game.HttpGet, game, config.URL)
-    if not okFetch or type(content) ~= "string" or content == "" then
-        warn("[PALL-MH] Gagal fetch module: " .. tostring(content))
-        notif("Pall Multi-Hub", "Gagal fetch module.\nCek URL GitHub.", Color3.fromRGB(255, 80, 80), 8)
-        return
-    end
-
-    local fn, err = loadstring(content, "=PallModule")
-    if not fn then
-        warn("[PALL-MH] Gagal parse: " .. tostring(err))
-        notif("Pall Multi-Hub", "Module gagal di-parse.\n" .. tostring(err), Color3.fromRGB(255, 80, 80), 10)
-        return
-    end
-
-    -- sandbox ringan: setfenv ke getfenv(0) biar module tetap dapat globals tapi bisa kita trace
-    local okRun, errRun = pcall(fn)
-    if not okRun then
-        warn("[PALL-MH] Module error: " .. tostring(errRun))
-        notif("Pall Multi-Hub", "Module error:\n" .. tostring(errRun), Color3.fromRGB(255, 80, 80), 10)
-    else
-        print("[PALL-MH] Module " .. config.Name .. " loaded.")
-    end
-
-else
-    -- game belum di-support
-    print("═══════════════════════════════════════════")
-    print("[PALL-MH] Game belum di-support.")
-    print("[PALL-MH] PlaceId : " .. currentPlace)
-    print("[PALL-MH] GameId  : " .. currentGameId)
-    print("═══════════════════════════════════════════")
-
-    notif(
-        "Pall Multi-Hub",
-        string.format(
-            "Game belum di-support.\n\nPlaceId : %d\nGameId  : %d\n\nCopas PlaceId ini ke tabel GAMES buat nambahin.",
-            currentPlace, currentGameId
-        ),
-        Color3.fromRGB(255, 200, 60),
-        15
-    )
 end
