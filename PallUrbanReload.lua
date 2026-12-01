@@ -1,14 +1,15 @@
---[[
-    ═══════════════════════════════════════════════════════════
-    miku — urban reload (Aether UI Edition)
-    UI: Aether UI (https://github.com/jaylensotufffff/aether-ui-release-v1.00)
-    ═══════════════════════════════════════════════════════════
---]]
-
 --// 1. Load Aether UI
-local Lib = loadstring(game:HttpGet("https://raw.githubusercontent.com/jaylensotufffff/aether-ui-release-v1.00/main/library.lua"))()
+local Aether
+local ok, err = pcall(function()
+    local src = game:HttpGet("https://raw.githubusercontent.com/jaylensotufffff/aether-ui-release-v1.00/main/library.lua")
+    local fn = loadstring(src)
+    if fn then Aether = fn() end
+end)
 
---// 2. Core Services & Config
+if not ok or not Aether then
+    return game:GetService("StarterGui"):SetCore("SendNotification", {Title="miku", Text="Gagal load Aether. Nyalain 'Allow loadstring' di Delta!", Duration=10})
+end
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -16,13 +17,15 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 if not Drawing then
-    return game:GetService("StarterGui"):SetCore("SendNotification", {Title="miku", Text="Executor gak support Drawing, baka!", Duration=5})
+    return game:GetService("StarterGui"):SetCore("SendNotification", {Title="miku", Text="Executor gak support Drawing!", Duration=5})
 end
 
 local CONFIG = {
     ESP = false, Box = true, Health = true, Bone = true, Distance = true,
     Aimbot = false, AimFOV = 150, AimSmooth = 0.15, AimPart = "Head", ShowFOV = true,
-    AutoFarm = false, FarmRadius = 500
+    AutoFarm = false, FarmRadius = 500,
+    WalkSpeed = 16, -- FITUR BARU
+    UnlimitedAmmo = false -- FITUR BARU
 }
 
 local espData = {}
@@ -41,7 +44,52 @@ fovCircle.Thickness = 1
 fovCircle.Color = Color3.fromRGB(255, 255, 255)
 fovCircle.Filled = false
 
---// 3. Utility Functions
+--// FUNGSI WALKSPEED
+local function applyWalkSpeed()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.WalkSpeed = CONFIG.WalkSpeed
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(1)
+    applyWalkSpeed()
+end)
+
+--// FUNGSI UNLIMITED AMMO
+local function injectAmmo(container)
+    if not container or not CONFIG.UnlimitedAmmo then return end
+    for _, tool in ipairs(container:GetChildren()) do
+        if tool:IsA("Tool") then
+            -- Cek ValueBase (IntValue, NumberValue, dll) di dalam senjata
+            for _, child in ipairs(tool:GetDescendants()) do
+                if child:IsA("ValueBase") and (string.find(string.lower(child.Name), "ammo") or string.find(string.lower(child.Name), "clip") or string.find(string.lower(child.Name), "bullet")) then
+                    pcall(function() child.Value = 999 end)
+                end
+            end
+            -- Cek Attribute (sistem baru Roblox)
+            for attrName, attrValue in pairs(tool:GetAttributes()) do
+                if type(attrValue) == "number" and (string.find(string.lower(attrName), "ammo") or string.find(string.lower(attrName), "clip")) then
+                    pcall(function() tool:SetAttribute(attrName, 999) end)
+                end
+            end
+        end
+    end
+end
+
+-- Loop buat ngecek amunisi terus-terusan
+task.spawn(function()
+    while task.wait(0.5) do
+        if CONFIG.UnlimitedAmmo then
+            injectAmmo(LocalPlayer:FindFirstChild("Backpack"))
+            injectAmmo(LocalPlayer.Character)
+        end
+    end
+end)
+
+--// UTILS ESP & AIMBOT
 local function getPredictedPos(part, plr)
     local pid = tostring(plr.UserId)
     local now = tick()
@@ -113,8 +161,8 @@ local function getZombieTarget()
     return best
 end
 
---// 4. Render Loop
-RunService.RenderStepped:Connect(function(dt)
+--// RENDER LOOP ESP
+RunService.RenderStepped:Connect(function()
     for plr, d in pairs(espData) do
         local char = plr.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -160,11 +208,15 @@ RunService.RenderStepped:Connect(function(dt)
     fovCircle.Visible = CONFIG.Aimbot and CONFIG.ShowFOV
     fovCircle.Position = center
     fovCircle.Radius = CONFIG.AimFOV
+end)
 
+--// LOOP AIMBOT (MOBILE FIX)
+RunService:BindToRenderStep("miku_aimbot", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if CONFIG.Aimbot or CONFIG.AutoFarm then
         local target = nil
         if CONFIG.AutoFarm then target = getZombieTarget() end
         if not target and CONFIG.Aimbot then target = getClosestTarget() end
+        
         if target then
             local targetCF = CFrame.lookAt(Camera.CFrame.Position, target.Position)
             Camera.CFrame = Camera.CFrame:Lerp(targetCF, CONFIG.AimSmooth)
@@ -175,106 +227,62 @@ end)
 for _, p in ipairs(Players:GetPlayers()) do if p ~= LocalPlayer then initESP(p) end end
 Players.PlayerAdded:Connect(function(p) if p ~= LocalPlayer then initESP(p) end end)
 
---// 5. AETHER UI IMPLEMENTATION
-local Window = Lib:CreateWindow({
+--// AETHER UI INTERFACE
+local Window = Aether:CreateWindow({
     Title = "miku",
     Subtitle = "urban reload",
     Icon = "crosshair",
     Folder = "miku_ur",
-    Version = "1.0.0",
+    Version = "1.1.0",
     ToggleKey = Enum.KeyCode.RightShift,
 })
 
--- Tab Visual (ESP)
+-- Tab Visual
 local VisualTab = Window:AddTab("Visual", "eye")
 local ESPBox = VisualTab:AddLeftGroupbox("ESP Settings", { Icon = "box" })
+ESPBox:AddToggle("ESP_Enabled", { Text = "Enable ESP", Default = false, Callback = function(v) CONFIG.ESP = v end })
+ESPBox:AddToggle("ESP_Box", { Text = "Bounding Box", Default = true, Callback = function(v) CONFIG.Box = v end })
+ESPBox:AddToggle("ESP_Health", { Text = "Health Text", Default = true, Callback = function(v) CONFIG.Health = v end })
+ESPBox:AddToggle("ESP_Bone", { Text = "Skeleton (Bone)", Default = true, Callback = function(v) CONFIG.Bone = v end })
+ESPBox:AddToggle("ESP_Distance", { Text = "Distance", Default = true, Callback = function(v) CONFIG.Distance = v end })
 
-ESPBox:AddToggle("ESP_Enabled", {
-    Text = "Enable ESP",
-    Default = false,
-    Callback = function(v) CONFIG.ESP = v end
-})
-
-ESPBox:AddToggle("ESP_Box", {
-    Text = "Bounding Box",
-    Default = true,
-    Callback = function(v) CONFIG.Box = v end
-})
-
-ESPBox:AddToggle("ESP_Health", {
-    Text = "Health Text",
-    Default = true,
-    Callback = function(v) CONFIG.Health = v end
-})
-
-ESPBox:AddToggle("ESP_Bone", {
-    Text = "Skeleton (Bone)",
-    Default = true,
-    Callback = function(v) CONFIG.Bone = v end
-})
-
-ESPBox:AddToggle("ESP_Distance", {
-    Text = "Distance",
-    Default = true,
-    Callback = function(v) CONFIG.Distance = v end
-})
-
--- Tab Combat (Aimbot & Autofarm)
+-- Tab Combat
 local CombatTab = Window:AddTab("Combat", "crosshair")
 local AimBox = CombatTab:AddLeftGroupbox("Aimbot Settings", { Icon = "target" })
-
-AimBox:AddToggle("Aim_Enabled", {
-    Text = "Enable Aimbot",
-    Default = false,
-    Callback = function(v) CONFIG.Aimbot = v end
-})
-
-AimBox:AddSlider("Aim_FOV", {
-    Text = "FOV Radius",
-    Min = 50,
-    Max = 500,
-    Default = 150,
-    Suffix = "px",
-    Callback = function(v) CONFIG.AimFOV = v end
-})
-
-AimBox:AddSlider("Aim_Smooth", {
-    Text = "Smoothing",
-    Min = 0.01,
-    Max = 1,
-    Default = 0.15,
-    Rounding = 2,
-    Callback = function(v) CONFIG.AimSmooth = v end
-})
-
-AimBox:AddDropdown("Aim_Part", {
-    Text = "Target Part",
-    Values = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso"},
-    Default = 1,
-    Callback = function(v) CONFIG.AimPart = v end
-})
+AimBox:AddToggle("Aim_Enabled", { Text = "Enable Aimbot", Default = false, Callback = function(v) CONFIG.Aimbot = v end })
+AimBox:AddSlider("Aim_FOV", { Text = "FOV Radius", Min = 50, Max = 500, Default = 150, Suffix = "px", Callback = function(v) CONFIG.AimFOV = v end })
+AimBox:AddSlider("Aim_Smooth", { Text = "Smoothing", Min = 0.01, Max = 1, Default = 0.15, Rounding = 2, Callback = function(v) CONFIG.AimSmooth = v end })
+AimBox:AddDropdown("Aim_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso"}, Default = 1, Callback = function(v) CONFIG.AimPart = v end })
 
 local FarmBox = CombatTab:AddRightGroupbox("Zombie Autofarm", { Icon = "zap" })
+FarmBox:AddToggle("Farm_Enabled", { Text = "Enable Zombie Farm", Default = false, Callback = function(v) CONFIG.AutoFarm = v end })
+FarmBox:AddSlider("Farm_Radius", { Text = "Farm Radius", Min = 100, Max = 2000, Default = 500, Suffix = "px", Callback = function(v) CONFIG.FarmRadius = v end })
 
-FarmBox:AddToggle("Farm_Enabled", {
-    Text = "Enable Zombie Farm",
+-- Tab Player / Movement
+local PlayerTab = Window:AddTab("Player", "user")
+local PlayerBox = PlayerTab:AddLeftGroupbox("Movement", { Icon = "footprints" })
+
+PlayerBox:AddSlider("Speed_Slider", {
+    Text = "WalkSpeed",
+    Min = 16,
+    Max = 150,
+    Default = 16,
+    Suffix = "spd",
+    Callback = function(v) 
+        CONFIG.WalkSpeed = v
+        applyWalkSpeed()
+    end
+})
+
+PlayerBox:AddToggle("Ammo_Toggle", {
+    Text = "Unlimited Ammo",
     Default = false,
-    Callback = function(v) CONFIG.AutoFarm = v end
+    Callback = function(v) CONFIG.UnlimitedAmmo = v end
 })
 
-FarmBox:AddSlider("Farm_Radius", {
-    Text = "Farm Radius",
-    Min = 100,
-    Max = 2000,
-    Default = 500,
-    Suffix = "px",
-    Callback = function(v) CONFIG.FarmRadius = v end
-})
-
---// Notifikasi Load Sukses
-Lib:Notify({
+Aether:Notify({
     Title = "miku",
-    Text = "Aether UI loaded. Jangan bikin aku ngetik ulang lagi, baka.",
+    Text = "UI Aether updated! WalkSpeed & Ammo ditambahin.",
     Type = "success",
     Duration = 5
 })
