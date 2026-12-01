@@ -294,182 +294,195 @@ Aether:Notify({ Title = "miku", Text = "Nemesis Silent Aim loaded. Full logic, n
 --=============================================================================
 -- TAMBAHAN: AIMBOT & ZOMBIE FARM
 -- Blok di atas TIDAK diubah. Semua di bawah ini adalah modul baru.
+-- Seluruh tambahan dibungkus pcall supaya kalau error, menu asli tetap aman.
 --=============================================================================
 
---// A1. Config modul baru
-local AimbotCfg = {
-    Enabled = false,
-    Part = "Head",
-    FOV = 120,
-    Smooth = 0.35,
-    MaxDistance = 1000,
-    WallCheck = true,
-    TeamCheck = true,
-    AutoFire = false,
-}
+local addOk, addErr = pcall(function()
+    --// A0. Helper groupbox: coba kanan, fallback ke kiri
+    local function safeGroupbox(tab, preferRight, title, icon)
+        if preferRight then
+            local ok, gb = pcall(function() return tab:AddRightGroupbox(title, { Icon = icon }) end)
+            if ok and gb then return gb end
+        end
+        local ok, gb = pcall(function() return tab:AddLeftGroupbox(title, { Icon = icon }) end)
+        if ok and gb then return gb end
+        return nil
+    end
 
-local ZombieCfg = {
-    Enabled = false,
-    Range = 150,
-    AutoFire = true,
-    NameFilter = "zombie",
-    Part = "Head",
-}
+    --// A1. Config modul baru
+    local AimbotCfg = {
+        Enabled = false, Part = "Head", FOV = 120, Smooth = 0.35,
+        MaxDistance = 1000, WallCheck = true, TeamCheck = true, AutoFire = false,
+    }
+    local ZombieCfg = {
+        Enabled = false, Range = 150, AutoFire = true,
+        NameFilter = "zombie", Part = "Head",
+    }
 
---// A2. Helper aimbot
-local function aimbotIsAlive(char)
-    if not char then return false end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    return hum and hum.Health > 0
-end
+    --// A2. Aimbot helpers
+    local function aimbotIsAlive(char)
+        if not char then return false end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        return hum and hum.Health > 0
+    end
 
-local function aimbotLOS(part)
-    if not AimbotCfg.WallCheck then return true end
-    local rp = RaycastParams.new()
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    rp.FilterDescendantsInstances = { LocalPlayer.Character, Camera }
-    local origin = Camera.CFrame.Position
-    local result = workspace:Raycast(origin, part.Position - origin, rp)
-    return result == nil or (part.Parent and result.Instance:IsDescendantOf(part.Parent))
-end
+    local function aimbotLOS(part)
+        if not AimbotCfg.WallCheck then return true end
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances = { LocalPlayer.Character, Camera }
+        local origin = Camera.CFrame.Position
+        local result = workspace:Raycast(origin, part.Position - origin, rp)
+        return result == nil or (part.Parent and result.Instance:IsDescendantOf(part.Parent))
+    end
 
-local function aimbotGetTarget()
-    local best, bestScore = nil, math.huge
-    local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-    local camPos = Camera.CFrame.Position
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and aimbotIsAlive(plr.Character) then
-            local skip = AimbotCfg.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team
-            if not skip then
-                local char = plr.Character
-                local part = char:FindFirstChild(AimbotCfg.Part) or char:FindFirstChild("HumanoidRootPart")
-                if part then
-                    local dist3d = (part.Position - camPos).Magnitude
-                    if dist3d <= AimbotCfg.MaxDistance then
-                        local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
-                        if onScreen and screen.Z > 0 then
-                            local pixelDist = (Vector2.new(screen.X, screen.Y) - center).Magnitude
-                            if pixelDist <= AimbotCfg.FOV and pixelDist < bestScore and aimbotLOS(part) then
-                                best = part
-                                bestScore = pixelDist
+    local function aimbotGetTarget()
+        local best, bestScore = nil, math.huge
+        local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+        local camPos = Camera.CFrame.Position
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer and aimbotIsAlive(plr.Character) then
+                local skip = AimbotCfg.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team
+                if not skip then
+                    local char = plr.Character
+                    local part = char:FindFirstChild(AimbotCfg.Part) or char:FindFirstChild("HumanoidRootPart")
+                    if part then
+                        local dist3d = (part.Position - camPos).Magnitude
+                        if dist3d <= AimbotCfg.MaxDistance then
+                            local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
+                            if onScreen and screen.Z > 0 then
+                                local pixelDist = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                                if pixelDist <= AimbotCfg.FOV and pixelDist < bestScore and aimbotLOS(part) then
+                                    best = part
+                                    bestScore = pixelDist
+                                end
                             end
                         end
                     end
                 end
             end
         end
+        return best
     end
-    return best
-end
 
-local function aimbotAimAt(part, dt)
-    if not part or not part.Parent then return end
-    local desired = CFrame.lookAt(Camera.CFrame.Position, part.Position)
-    if AimbotCfg.Smooth > 0 then
-        local alpha = 1 - math.exp(-AimbotCfg.Smooth * 60 * dt)
-        Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
-    else
-        Camera.CFrame = desired
+    local function aimbotAimAt(part, dt)
+        if not part or not part.Parent then return end
+        local desired = CFrame.lookAt(Camera.CFrame.Position, part.Position)
+        if AimbotCfg.Smooth > 0 then
+            local alpha = 1 - math.exp(-AimbotCfg.Smooth * 60 * dt)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+        else
+            Camera.CFrame = desired
+        end
     end
-end
 
---// A3. Helper zombie
-local function zombieIsValid(model)
-    if not model or not model:IsA("Model") then return false end
-    if model == LocalPlayer.Character then return false end
-    if Players:GetPlayerFromCharacter(model) then return false end
-    local hum = model:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return false end
-    if ZombieCfg.NameFilter ~= "" and not string.find(string.lower(model.Name), string.lower(ZombieCfg.NameFilter)) then
-        return false
+    --// A3. Zombie helpers
+    local function zombieIsValid(model)
+        if not model or not model:IsA("Model") then return false end
+        if model == LocalPlayer.Character then return false end
+        if Players:GetPlayerFromCharacter(model) then return false end
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return false end
+        if ZombieCfg.NameFilter ~= "" and not string.find(string.lower(model.Name), string.lower(ZombieCfg.NameFilter)) then
+            return false
+        end
+        return true
     end
-    return true
-end
 
-local function zombieGetNearest()
-    local best, bestDist = nil, math.huge
-    local camPos = Camera.CFrame.Position
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if zombieIsValid(obj) then
-            local part = obj:FindFirstChild(ZombieCfg.Part) or obj:FindFirstChild("HumanoidRootPart")
-            if part then
-                local d = (part.Position - camPos).Magnitude
-                if d < bestDist and d <= ZombieCfg.Range then
-                    best = part
-                    bestDist = d
+    local function zombieGetNearest()
+        local best, bestDist = nil, math.huge
+        local camPos = Camera.CFrame.Position
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if zombieIsValid(obj) then
+                local part = obj:FindFirstChild(ZombieCfg.Part) or obj:FindFirstChild("HumanoidRootPart")
+                if part then
+                    local d = (part.Position - camPos).Magnitude
+                    if d < bestDist and d <= ZombieCfg.Range then
+                        best = part
+                        bestDist = d
+                    end
                 end
             end
         end
+        return best
     end
-    return best
-end
 
---// A4. Attack helper (mouse1click fallback ke Tool:Activate)
-local function tryAttack()
-    if type(mouse1click) == "function" then
-        pcall(mouse1click)
-        return
+    --// A4. Attack helper
+    local function tryAttack()
+        if type(mouse1click) == "function" then
+            pcall(mouse1click)
+            return
+        end
+        local char = LocalPlayer.Character
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
     end
-    local char = LocalPlayer.Character
-    local tool = char and char:FindFirstChildOfClass("Tool")
-    if tool then pcall(function() tool:Activate() end) end
-end
 
---// A5. Render loop aimbot
-local lastAimClick = 0
-RunService.RenderStepped:Connect(function(dt)
-    if not AimbotCfg.Enabled then return end
-    local target = aimbotGetTarget()
-    if target then
-        aimbotAimAt(target, dt)
-        if AimbotCfg.AutoFire and (os.clock() - lastAimClick) > 0.05 then
-            lastAimClick = os.clock()
-            tryAttack()
+    --// A5. Loop aimbot
+    local lastAimClick = 0
+    RunService.RenderStepped:Connect(function(dt)
+        if not AimbotCfg.Enabled then return end
+        local target = aimbotGetTarget()
+        if target then
+            aimbotAimAt(target, dt)
+            if AimbotCfg.AutoFire and (os.clock() - lastAimClick) > 0.05 then
+                lastAimClick = os.clock()
+                tryAttack()
+            end
+        end
+    end)
+
+    --// A6. Loop zombie farm (scan di-throttle)
+    local zombieCache, lastZombieScan, lastZombieClick = nil, 0, 0
+    RunService.Heartbeat:Connect(function()
+        if not ZombieCfg.Enabled then return end
+        local now = os.clock()
+        if (now - lastZombieScan) > 0.2 or not zombieCache or not zombieCache.Parent then
+            lastZombieScan = now
+            zombieCache = zombieGetNearest()
+        end
+        local target = zombieCache
+        if target and target.Parent then
+            Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+            if ZombieCfg.AutoFire and (os.clock() - lastZombieClick) > 0.1 then
+                lastZombieClick = os.clock()
+                tryAttack()
+            end
+        end
+    end)
+
+    --// A7. UI Aimbot (Combat tab)
+    local AimbotBox = safeGroupbox(CombatTab, true, "Aimbot (Camera)", "crosshair")
+    if AimbotBox then
+        AimbotBox:AddToggle("Aimbot_Enabled", { Text = "Enable Aimbot", Default = false, Callback = function(v) AimbotCfg.Enabled = v end })
+        AimbotBox:AddSlider("Aimbot_FOV", { Text = "FOV", Min = 10, Max = 360, Default = 120, Callback = function(v) AimbotCfg.FOV = v end })
+        AimbotBox:AddSlider("Aimbot_Smooth", { Text = "Smooth", Min = 0, Max = 1, Default = 0.35, Callback = function(v) AimbotCfg.Smooth = v end })
+        AimbotBox:AddSlider("Aimbot_Dist", { Text = "Max Distance", Min = 100, Max = 2000, Default = 1000, Callback = function(v) AimbotCfg.MaxDistance = v end })
+        AimbotBox:AddDropdown("Aimbot_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Default = 1, Callback = function(v) AimbotCfg.Part = v end })
+        AimbotBox:AddToggle("Aimbot_Team", { Text = "Team Check", Default = true, Callback = function(v) AimbotCfg.TeamCheck = v end })
+        AimbotBox:AddToggle("Aimbot_Wall", { Text = "Wall Check", Default = true, Callback = function(v) AimbotCfg.WallCheck = v end })
+        AimbotBox:AddToggle("Aimbot_AutoFire", { Text = "Auto Fire", Default = false, Callback = function(v) AimbotCfg.AutoFire = v end })
+    end
+
+    --// A8. UI Zombie Farm (tab baru, pakai ikon "eye" yang sudah terbukti)
+    local farmOk, FarmTab = pcall(function() return Window:AddTab("Farm", "eye") end)
+    if farmOk and FarmTab then
+        local FarmBox = safeGroupbox(FarmTab, false, "Zombie Farm", "box")
+        if FarmBox then
+            FarmBox:AddToggle("Zombie_Enabled", { Text = "Enable Zombie Farm", Default = false, Callback = function(v) ZombieCfg.Enabled = v end })
+            FarmBox:AddSlider("Zombie_Range", { Text = "Farm Range", Min = 20, Max = 500, Default = 150, Callback = function(v) ZombieCfg.Range = v end })
+            FarmBox:AddToggle("Zombie_AutoFire", { Text = "Auto Fire (Attack)", Default = true, Callback = function(v) ZombieCfg.AutoFire = v end })
+            FarmBox:AddDropdown("Zombie_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Default = 1, Callback = function(v) ZombieCfg.Part = v end })
+            pcall(function()
+                FarmBox:AddInput("Zombie_NameFilter", { Text = "Name Filter", Default = "zombie", Placeholder = "zombie", Callback = function(v) ZombieCfg.NameFilter = v end })
+            end)
         end
     end
 end)
 
---// A6. Heartbeat loop zombie farm (di-throttle scan biar ringan)
-local zombieCache = nil
-local lastZombieScan = 0
-local lastZombieClick = 0
-RunService.Heartbeat:Connect(function()
-    if not ZombieCfg.Enabled then return end
-    local now = os.clock()
-    if (now - lastZombieScan) > 0.2 or not zombieCache = zombieGetNearest()
-    end
-    local target = zombieCache
-    if target and target.Parent then
-        Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
-        if ZombieCfg.AutoFire and (os.clock() - lastZombieClick) > 0.1 then
-            lastZombieClick = os.clock()
-            tryAttack()
-        end
-    end
-end)
-
---// A7. UI Aimbot (di CombatTab, sisi kanan)
-local AimbotBox = CombatTab:AddRightGroupbox("Aimbot (Camera)", { Icon = "crosshair" })
-AimbotBox:AddToggle("Aimbot_Enabled", { Text = "Enable Aimbot", Default = false, Callback = function(v) AimbotCfg.Enabled = v end })
-AimbotBox:AddSlider("Aimbot_FOV", { Text = "FOV", Min = 10, Max = 360, Default = 120, Callback = function(v) AimbotCfg.FOV = v end })
-AimbotBox:AddSlider("Aimbot_Smooth", { Text = "Smooth", Min = 0, Max = 1, Default = 0.35, Callback = function(v) AimbotCfg.Smooth = v end })
-AimbotBox:AddSlider("Aimbot_Dist", { Text = "Max Distance", Min = 100, Max = 2000, Default = 1000, Callback = function(v) AimbotCfg.MaxDistance = v end })
-AimbotBox:AddDropdown("Aimbot_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Default = 1, Callback = function(v) AimbotCfg.Part = v end })
-AimbotBox:AddToggle("Aimbot_Team", { Text = "Team Check", Default = true, Callback = function(v) AimbotCfg.TeamCheck = v end })
-AimbotBox:AddToggle("Aimbot_Wall", { Text = "Wall Check", Default = true, Callback = function(v) AimbotCfg.WallCheck = v end })
-AimbotBox:AddToggle("Aimbot_AutoFire", { Text = "Auto Fire", Default = false, Callback = function(v) AimbotCfg.AutoFire = v end })
-
---// A8. UI Zombie Farm (tab baru)
-local FarmTab = Window:AddTab("Farm", "activity")
-local FarmBox = FarmTab:AddLeftGroupbox("Zombie Farm", { Icon = "skull" })
-FarmBox:AddToggle("Zombie_Enabled", { Text = "Enable Zombie Farm", Default = false, Callback = function(v) ZombieCfg.Enabled = v end })
-FarmBox:AddSlider("Zombie_Range", { Text = "Farm Range", Min = 20, Max = 500, Default = 150, Callback = function(v) ZombieCfg.Range = v end })
-FarmBox:AddToggle("Zombie_AutoFire", { Text = "Auto Fire (Attack)", Default = true, Callback = function(v) ZombieCfg.AutoFire = v end })
-FarmBox:AddDropdown("Zombie_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Default = 1, Callback = function(v) ZombieCfg.Part = v end })
--- AddInput bersifat opsional; kalau Aether versi kamu gak punya, otomatis skip dan filter tetap "zombie"
-pcall(function()
-    FarmBox:AddInput("Zombie_NameFilter", { Text = "Name Filter", Default = "zombie", Placeholder = "zombie", Callback = function(v) ZombieCfg.NameFilter = v end })
-end)
-
-Aether:Notify({ Title = "miku", Text = "Aimbot + Zombie Farm siap di tab Combat & Farm.", Type = "success", Duration = 6 })
+if addOk then
+    Aether:Notify({ Title = "miku", Text = "Aimbot + Zombie Farm siap di tab Combat & Farm.", Type = "success", Duration = 6 })
+else
+    Aether:Notify({ Title = "miku", Text = "Tambahan gagal: " .. tostring(addErr), Type = "warning", Duration = 10 })
+    warn("[miku] additions error: " .. tostring(addErr))
+end
