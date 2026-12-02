@@ -13,6 +13,8 @@ end
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
@@ -20,7 +22,9 @@ if not Drawing then
     return game:GetService("StarterGui"):SetCore("SendNotification", {Title="miku", Text="Executor gak support Drawing!", Duration=5})
 end
 
---// 2. CONFIG SILENT AIM (Diambil dari script NEMESIS)
+--=============================================================================
+-- 2. CONFIG SILENT AIM & AIMBOT
+--=============================================================================
 local Config = {
     Silent = {
         Enabled = false,
@@ -34,7 +38,24 @@ local Config = {
     },
 }
 
---// 3. FUNGSI TARGETING (FULL DARI SCRIPT LU)
+local AimbotCfg = {
+    Enabled       = false,
+    TargetPlayers = true,   -- Fitur "Aim at Player"
+    TargetNPCs    = false,  -- Fitur "Aim at NPC / Zombie"
+    Part          = "Head",
+    FOV           = 120,
+    Smooth        = 0.35,
+    MaxDistance   = 1000,
+    WallCheck     = true,
+    TeamCheck     = true,
+    AutoFire      = false,
+}
+
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+--=============================================================================
+-- 3. FUNGSI TARGETING SILENT AIM
+--=============================================================================
 local function getAimPart(char, partName)
     partName = partName or "Head"
     if partName == "HumanoidRootPart" then return char:FindFirstChild("HumanoidRootPart")
@@ -94,7 +115,7 @@ local function getSilentTarget()
     return closest
 end
 
---// 4. HOOK SILENT AIM (FULL DARI SCRIPT LU)
+--// 4. HOOK SILENT AIM
 local silentHooked = false
 local silentOldNamecall = nil
 
@@ -121,7 +142,155 @@ local function ensureSilentHook()
     return false
 end
 
---// 5. ESP CONFIG & DRAWINGS
+--=============================================================================
+-- 5. LOGIKA AIMBOT (CAMERA LOCK)
+--=============================================================================
+local function getLocalChar()
+    local char = LocalPlayer.Character
+    if not char or not char.Parent then return nil end
+    if char:GetAttribute("Downed") then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 or hum.SeatPart then return nil end
+    return char
+end
+
+local function isAlive(char)
+    if not char or not char.Parent then return false end
+    if char:FindFirstChildOfClass("ForceField") then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    return hum ~= nil and hum.Health > 0
+end
+
+local function getAimbotPart(char)
+    if not char then return nil end
+    for _, name in ipairs({ AimbotCfg.Part, "Head", "HumanoidRootPart", "UpperTorso" }) do
+        local part = char:FindFirstChild(name)
+        if part and part:IsA("BasePart") then return part end
+    end
+end
+
+local function hasLOS(part)
+    if not AimbotCfg.WallCheck or not Camera then return true end
+    local filter = { Camera }
+    if LocalPlayer.Character then table.insert(filter, LocalPlayer.Character) end
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = filter
+    local hit = Workspace:Raycast(Camera.CFrame.Position, part.Position - Camera.CFrame.Position, rp)
+    return hit == nil or (part.Parent and hit.Instance:IsDescendantOf(part.Parent))
+end
+
+local centerAim = Vector2.new(0, 0)
+local function scoreAimbot(char, part)
+    if not isAlive(char) or not Camera then return nil end
+    local dist = (part.Position - Camera.CFrame.Position).Magnitude
+    if dist > AimbotCfg.MaxDistance then return nil end
+    local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
+    if not onScreen or screen.Z <= 0 then return nil end
+    local pixel = (Vector2.new(screen.X, screen.Y) - centerAim).Magnitude
+    if pixel > AimbotCfg.FOV or not hasLOS(part) then return nil end
+    return pixel
+end
+
+local npcs, lastScan = {}, -1
+local function scanNPCs()
+    if os.clock() - lastScan < 0.25 then return end
+    lastScan, npcs = os.clock(), {}
+    local hood = Workspace:FindFirstChild("HoodLocal")
+    for _, obj in ipairs((hood or Workspace):GetChildren()) do
+        if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+            local hum = obj:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then table.insert(npcs, obj) end
+        end
+    end
+end
+
+local function findAimbotTarget()
+    if not Camera then return nil end
+    centerAim = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+    local best, bestScore = nil, math.huge
+
+    if AimbotCfg.TargetPlayers then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local sameTeam = AimbotCfg.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team
+                if not sameTeam then
+                    local part = getAimbotPart(plr.Character)
+                    if part then
+                        local s = scoreAimbot(plr.Character, part)
+                        if s and s < bestScore then best, bestScore = part, s end
+                    end
+                end
+            end
+        end
+    end
+
+    if AimbotCfg.TargetNPCs then
+        scanNPCs()
+        for _, obj in ipairs(npcs) do
+            if obj.Parent and isAlive(obj) then
+                local part = getAimbotPart(obj)
+                if part then
+                    local s = scoreAimbot(obj, part)
+                    if s and s < bestScore then best, bestScore = part, s end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local lastFire = 0
+local function aimbotFire()
+    if os.clock() - lastFire < 0.1 then return end
+    lastFire = os.clock()
+    if type(mouse1click) == "function" then pcall(mouse1click) return end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:Button1Down(Vector2.zero)
+        VirtualUser:Button1Up(Vector2.zero)
+    end)
+end
+
+local aimbotCircle
+pcall(function()
+    aimbotCircle = Drawing.new("Circle")
+    aimbotCircle.Thickness = isMobile and 2 or 1
+    aimbotCircle.Color = Color3.fromRGB(142, 232, 96)
+    aimbotCircle.Filled = false
+    aimbotCircle.Visible = false
+end)
+
+pcall(function() RunService:UnbindFromRenderStep("PallAimbot") end)
+RunService:BindToRenderStep("PallAimbot", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    if not AimbotCfg.Enabled or not getLocalChar() or not Camera then
+        if aimbotCircle then aimbotCircle.Visible = false end
+        return
+    end
+    centerAim = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+    if aimbotCircle then
+        aimbotCircle.Visible = true
+        aimbotCircle.Position = centerAim
+        aimbotCircle.Radius = AimbotCfg.FOV
+    end
+    local target = findAimbotTarget()
+    if target then
+        local origin = Camera.CFrame.Position
+        local desired = CFrame.lookAt(origin, target.Position)
+        if AimbotCfg.Smooth > 0 then
+            local alpha = 1 - math.exp(-AimbotCfg.Smooth * 60 * dt)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
+        else
+            Camera.CFrame = desired
+        end
+        if AimbotCfg.AutoFire then aimbotFire() end
+    end
+end)
+
+
+--=============================================================================
+-- 6. ESP CONFIG & DRAWINGS
+--=============================================================================
 local CONFIG = {
     ESP = false, Box = true, HealthBar = true, Bone = true, Distance = true,
     WalkSpeed = 16, UnlimitedAmmo = false
@@ -165,7 +334,7 @@ fovStroke.Color = Color3.fromRGB(255, 100, 200)
 fovStroke.Thickness = 1.5
 fovStroke.Parent = fovFrame
 
---// 6. FUNGSI WALKSPEED & AMMO
+--// 7. FUNGSI WALKSPEED & AMMO
 local function applyWalkSpeed()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -187,7 +356,7 @@ local function injectAmmo(container)
 end
 task.spawn(function() while task.wait(0.5) do if CONFIG.UnlimitedAmmo then injectAmmo(LocalPlayer:FindFirstChild("Backpack")); injectAmmo(LocalPlayer.Character) end end end)
 
---// 7. ESP INIT & RENDER
+--// 8. ESP INIT & RENDER
 local function initESP(plr)
     if espData[plr] then return end
     local d = {
@@ -208,7 +377,6 @@ local function initESP(plr)
 end
 
 RunService.RenderStepped:Connect(function()
-    -- Update FOV Native
     fovFrame.Visible = Config.Silent.Enabled
     if Config.Silent.Enabled then
         fovFrame.Size = UDim2.new(0, Config.Silent.FOV * 2, 0, Config.Silent.FOV * 2)
@@ -257,11 +425,14 @@ end)
 for _, p in ipairs(Players:GetPlayers()) do if p ~= LocalPlayer then initESP(p) end end
 Players.PlayerAdded:Connect(function(p) if p ~= LocalPlayer then initESP(p) end end)
 
---// 8. AETHER UI
+--=============================================================================
+-- 9. AETHER UI (SEMUA MENU DI SINI)
+--=============================================================================
 local Window = Aether:CreateWindow({
     Title = "miku", Subtitle = "nemesis silent", Icon = "crosshair", Folder = "miku_ur", Version = "10.0.0", ToggleKey = Enum.KeyCode.RightShift,
 })
 
+--// TAB VISUAL
 local VisualTab = Window:AddTab("Visual", "eye")
 local ESPBox = VisualTab:AddLeftGroupbox("ESP Settings", { Icon = "box" })
 ESPBox:AddToggle("ESP_Enabled", { Text = "Enable ESP", Default = false, Callback = function(v) CONFIG.ESP = v end })
@@ -270,10 +441,16 @@ ESPBox:AddToggle("ESP_HealthBar", { Text = "Health Bar", Default = true, Callbac
 ESPBox:AddToggle("ESP_Bone", { Text = "Skeleton (Bone)", Default = true, Callback = function(v) CONFIG.Bone = v end })
 ESPBox:AddToggle("ESP_Distance", { Text = "Distance", Default = true, Callback = function(v) CONFIG.Distance = v end })
 
+--// TAB COMBAT
 local CombatTab = Window:AddTab("Combat", "crosshair")
+
+-- 1. Menu Silent Aim
 local SilentBox = CombatTab:AddLeftGroupbox("Nemesis Silent Aim", { Icon = "mouse-pointer" })
 SilentBox:AddToggle("Silent_Enabled", { Text = "Enable Silent Aim", Default = false, Callback = function(v) 
     Config.Silent.Enabled = v 
+    if v then ensureSilentHook() end
+end })
+SilentBox:AddSlider("Silent_FOV", { Text = "FOV Radius", Min = 50, Max = 500, Default = 130, Callback = function(v) Config.Silent.Enabled = v 
     if v then ensureSilentHook() end
 end })
 SilentBox:AddSlider("Silent_FOV", { Text = "FOV Radius", Min = 50, Max = 500, Default = 130, Callback = function(v) Config.Silent.FOV = v end })
@@ -284,306 +461,33 @@ SilentBox:AddToggle("Silent_Team", { Text = "Team Check", Default = true, Callba
 SilentBox:AddToggle("Silent_Wall", { Text = "Wall Check (Matiin = Wallbang)", Default = false, Callback = function(v) Config.Silent.WallCheck = v end })
 SilentBox:AddToggle("Silent_UseFOV", { Text = "Use FOV Limit", Default = true, Callback = function(v) Config.Silent.UseFOV = v end })
 
+-- 2. Menu Aimbot
+local AimBox = CombatTab:AddLeftGroupbox("Aimbot Camera Lock", { Icon = "crosshair" })
+AimBox:AddToggle("Aimbot_Enabled", { Text = "Enable Aimbot", Default = false, Callback = function(v) AimbotCfg.Enabled = v end })
+AimBox:AddDivider()
+AimBox:AddToggle("Aimbot_Players", { Text = "Aim at Player", Default = true, Callback = function(v) AimbotCfg.TargetPlayers = v end })
+AimBox:AddToggle("Aimbot_NPC", { Text = "Aim at NPC / Zombie", Default = false, Callback = function(v) AimbotCfg.TargetNPCs = v end })
+AimBox:AddDivider()
+AimBox:AddSlider("Aimbot_FOV", { Text = "Aimbot FOV", Min = 10, Max = 360, Default = 120, Callback = function(v) AimbotCfg.FOV = v end })
+AimBox:AddSlider("Aimbot_Smooth", { Text = "Smooth", Min = 0, Max = 100, Default = 35, Suffix = "%", Callback = function(v) AimbotCfg.Smooth = v / 100 end })
+AimBox:AddSlider("Aimbot_Dist", { Text = "Max Distance", Min = 100, Max = 2000, Default = 1000, Callback = function(v) AimbotCfg.MaxDistance = v end })
+AimBox:AddDropdown("Aimbot_Part", { Text = "Target Part", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Default = 1, Callback = function(v) AimbotCfg.Part = v end })
+AimBox:AddToggle("Aimbot_Team", { Text = "Team Check", Default = true, Callback = function(v) AimbotCfg.TeamCheck = v end })
+AimBox:AddToggle("Aimbot_Wall", { Text = "Wall Check", Default = true, Callback = function(v) AimbotCfg.WallCheck = v end })
+AimBox:AddToggle("Aimbot_Fire", { Text = "Auto Fire", Default = false, Callback = function(v) AimbotCfg.AutoFire = v end })
+
+--// TAB PLAYER
 local PlayerTab = Window:AddTab("Player", "user")
 local PlayerBox = PlayerTab:AddLeftGroupbox("Movement", { Icon = "footprints" })
 PlayerBox:AddSlider("Speed_Slider", { Text = "WalkSpeed", Min = 16, Max = 150, Default = 16, Suffix = "spd", Callback = function(v) CONFIG.WalkSpeed = v; applyWalkSpeed() end })
 PlayerBox:AddToggle("Ammo_Toggle", { Text = "Unlimited Ammo", Default = false, Callback = function(v) CONFIG.UnlimitedAmmo = v end })
 
-Aether:Notify({ Title = "miku", Text = "Nemesis Silent Aim loaded. Full logic, no cut!", Type = "success", Duration = 7 })
-
 --=============================================================================
--- AIMBOT (CAMERA LOCK)
--- Silent aim di atas tidak disentuh.
--- Tanpa keybind / RMB — full toggle, mobile-friendly.
+-- 10. NOTIFIKASI AKHIR
 --=============================================================================
-do
-    local Aimbot = {
-        Enabled       = false,
-        TargetPlayers = true,   -- <<< fitur "Aim at Player"
-        TargetNPCs    = false,  -- <<< fitur "Aim at NPC / Zombie"
-        Part          = "Head",
-        FOV           = 120,
-        Smooth        = 0.35,
-        MaxDistance   = 1000,
-        WallCheck     = true,
-        TeamCheck     = true,
-        AutoFire      = false,
-    }
-
-    local Camera = Workspace.CurrentCamera
-    local Touch  = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-
-    --== util =================================================================
-
-    local function localChar()
-        local char = LocalPlayer.Character
-        if not char or not char.Parent then return nil end
-        if char:GetAttribute("Downed") then return nil end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 or hum.SeatPart then return nil end
-        return char
-    end
-
-    local function alive(char)
-        if not char or not char.Parent then return false end
-        if char:FindFirstChildOfClass("ForceField") then return false end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        return hum ~= nil and hum.Health > 0
-    end
-
-    local function aimPart(char)
-        if not char then return nil end
-        for _, name in ipairs({ Aimbot.Part, "Head", "HumanoidRootPart", "UpperTorso" }) do
-            local part = char:FindFirstChild(name)
-            if part and part:IsA("BasePart") then return part end
-        end
-    end
-
-    local function visible(part)
-        if not Aimbot.WallCheck or not Camera then return true end
-        local filter = { Camera }
-        if LocalPlayer.Character then table.insert(filter, LocalPlayer.Character) end
-        local rp = RaycastParams.new()
-        rp.FilterType = Enum.RaycastFilterType.Exclude
-        rp.FilterDescendantsInstances = filter
-        local origin = Camera.CFrame.Position
-        local hit = Workspace:Raycast(origin, part.Position - origin, rp)
-        return hit == nil or (part.Parent and hit.Instance:IsDescendantOf(part.Parent))
-    end
-
-    --== scoring ==============================================================
-
-    local center = Vector2.new(0, 0)
-
-    local function score(char, part)
-        if not alive(char) or not Camera then return nil end
-        if not char:FindFirstChildOfClass("Humanoid") then return nil end
-        local dist = (part.Position - Camera.CFrame.Position).Magnitude
-        if dist > Aimbot.MaxDistance then return nil end
-
-        local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
-        if not onScreen or screen.Z <= 0 then return nil end
-
-        local pixel = (Vector2.new(screen.X, screen.Y) - center).Magnitude
-        if pixel > Aimbot.FOV or not visible(part) then return nil end
-        return pixel
-    end
-
-    --== npc cache ============================================================
-
-    local npcs, lastScan = {}, -1
-
-    local function scanNPCs()
-        local now = os.clock()
-        if now - lastScan < 0.25 then return end
-        lastScan, npcs = now, {}
-        local hood = Workspace:FindFirstChild("HoodLocal")
-        for _, obj in ipairs((hood or Workspace):GetChildren()) do
-            if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
-                local hum = obj:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then table.insert(npcs, obj) end
-            end
-        end
-    end
-
-    --== target ===============================================================
-
-    local function findTarget()
-        if not Camera then return nil end
-        center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-
-        local best, bestScore = nil, math.huge
-
-        -- Aim at Player
-        if Aimbot.TargetPlayers then
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr ~= LocalPlayer then
-                    local sameTeam = Aimbot.TeamCheck
-                        and plr.Team ~= nil and LocalPlayer.Team ~= nil
-                        and plr.Team == LocalPlayer.Team
-                    if not sameTeam then
-                        local char = plr.Character
-                        local part = aimPart(char)
-                        if part then
-                            local s = score(char, part)
-                            if s and s < bestScore then best, bestScore = part, s end
-                        end
-                    end
-                end
-            end
-        end
-
-        -- Aim at NPC / Zombie
-        if Aimbot.TargetNPCs then
-            scanNPCs()
-            for _, obj in ipairs(npcs) do
-                if obj.Parent and alive(obj) then
-                    local part = aimPart(obj)
-                    if part then
-                        local s = score(obj, part)
-                        if s and s < bestScore then best, bestScore = part, s end
-                    end
-                end
-            end
-        end
-
-        return best
-    end
-
-    --== aim + fire ===========================================================
-
-    local function aimAt(part, dt)
-        if not part or not part.Parent or not Camera then return end
-        local origin = Camera.CFrame.Position
-        if (part.Position - origin).Magnitude < 0.001 then return end
-        local desired = CFrame.lookAt(origin, part.Position)
-        if Aimbot.Smooth > 0 then
-            local alpha = 1 - math.exp(-Aimbot.Smooth * 60 * dt)
-            Camera.CFrame = Camera.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
-        else
-            Camera.CFrame = desired
-        end
-    end
-
-    local lastFire = 0
-    local function fire()
-        local now = os.clock()
-        if now - lastFire < 0.1 then return end
-        lastFire = now
-
-        -- PC: mouse1click kalau ada
-        if type(mouse1click) == "function" then
-            pcall(mouse1click)
-            return
-        end
-
-        -- Android / executor tanpa mouse1click: VirtualUser
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:Button1Down(Vector2.zero)
-            VirtualUser:Button1Up(Vector2.zero)
-        end)
-    end
-
-    --== fov circle ===========================================================
-
-    local circle
-    do
-        local ok, c = pcall(function()
-            local d = Drawing.new("Circle")
-            d.Thickness = Touch and 2 or 1
-            d.Color     = Color3.fromRGB(142, 232, 96)
-            d.Filled    = false
-            d.Visible   = false
-            return d
-        end)
-        if ok then circle = c end
-    end
-
-    --== render ===============================================================
-
-    local function render(dt)
-        local char = localChar()
-        if not Aimbot.Enabled or not char or not Camera then
-            if circle then circle.Visible = false end
-            return
-        end
-
-        center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-
-        if circle then
-            circle.Visible  = true
-            circle.Position = center
-            circle.Radius   = Aimbot.FOV
-        end
-
-        local target = findTarget()
-        if target then
-            aimAt(target, dt)
-            if Aimbot.AutoFire then fire() end
-        end
-    end
-
-    pcall(function() RunService:UnbindFromRenderStep("PallAimbot") end)
-    RunService:BindToRenderStep("PallAimbot", Enum.RenderPriority.Camera.Value + 1, render)
-
-    --== ui ===================================================================
-
-    local ok, err = pcall(function()
-        local box
-        local okR, right = pcall(function() return CombatTab:AddRightGroupbox("Aimbot", { Icon = "crosshair" }) end)
-        if okR and right then
-            box = right
-        else
-            box = CombatTab:AddLeftGroupbox("Aimbot", { Icon = "crosshair" })
-        end
-
-        box:AddToggle("Aimbot_Enabled", {
-            Text = "Enable Aimbot",
-            Default = false,
-            Callback = function(v) Aimbot.Enabled = v end,
-        })
-
-        box:AddDivider()
-
-        -- >>> FITUR AIM AT PLAYER
-        box:AddToggle("Aimbot_Players", {
-            Text = "Aim at Player",
-            Default = true,
-            Callback = function(v) Aimbot.TargetPlayers = v end,
-        })
-
-        -- >>> FITUR AIM AT NPC / ZOMBIE
-        box:AddToggle("Aimbot_NPC", {
-            Text = "Aim at NPC / Zombie",
-            Default = false,
-            Callback = function(v) Aimbot.TargetNPCs = v end,
-        })
-
-        box:AddDivider()
-
-        box:AddSlider("Aimbot_FOV", {
-            Text = "FOV", Min = 10, Max = 360, Default = 120,
-            Callback = function(v) Aimbot.FOV = v end,
-        })
-
-        box:AddSlider("Aimbot_Smooth", {
-            Text = "Smooth", Min = 0, Max = 100, Default = 35, Suffix = "%",
-            Callback = function(v) Aimbot.Smooth = v / 100 end,
-        })
-
-        box:AddSlider("Aimbot_Dist", {
-            Text = "Max Distance", Min = 100, Max = 2000, Default = 1000,
-            Callback = function(v) Aimbot.MaxDistance = v end,
-        })
-
-        box:AddDropdown("Aimbot_Part", {
-            Text = "Target Part",
-            Values = { "Head", "HumanoidRootPart", "UpperTorso" },
-            Default = 1,
-            Callback = function(v) Aimbot.Part = v end,
-        })
-
-        box:AddToggle("Aimbot_Team", {
-            Text = "Team Check", Default = true,
-            Callback = function(v) Aimbot.TeamCheck = v end,
-        })
-
-        box:AddToggle("Aimbot_Wall", {
-            Text = "Wall Check", Default = true,
-            Callback = function(v) Aimbot.WallCheck = v end,
-        })
-
-        box:AddToggle("Aimbot_Fire", {
-            Text = "Auto Fire", Default = false,
-            Callback = function(v) Aimbot.AutoFire = v end,
-        })
-    end)
-
-    Aether:Notify({
-        Title    = "miku",
-        Text     = ok and "Aimbot siap. Silent aim tidak diubah." or ("Aimbot UI error: " .. tostring(err)),
-        Type     = ok and "success" or "error",
-        Duration = ok and 6 or 10,
-    })
-end
+Aether:Notify({ 
+    Title = "miku", 
+    Text = "Script loaded! Aimbot & Silent Aim ready.", 
+    Type = "success", 
+    Duration = 7 
+})
